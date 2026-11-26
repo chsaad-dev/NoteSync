@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/di/injection_container.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/quill_helper.dart';
 import '../../../domain/entities/note_entity.dart';
-import '../../providers/notes_provider.dart';
-import '../../../core/di/injection_container.dart';
 import '../../../domain/repository/note_repository.dart';
+import '../../providers/notes_provider.dart';
 
 class TrashScreen extends ConsumerWidget {
   const TrashScreen({super.key});
 
   void _restoreNote(BuildContext context, WidgetRef ref, NoteEntity note) async {
+    final tokens = NoteSyncTokens.of(context);
     final restoredNote = note.copyWith(
       isDeleted: false,
       isSynced: false,
@@ -17,7 +19,8 @@ class TrashScreen extends ConsumerWidget {
     );
     final repo = sl<NoteRepository>();
     final result = await repo.saveNote(restoredNote);
-    
+
+    if (!context.mounted) return;
     result.fold(
       (success) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -31,7 +34,7 @@ class TrashScreen extends ConsumerWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to restore: ${failure.message}'),
-            backgroundColor: Colors.red,
+            backgroundColor: tokens.danger,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -39,27 +42,36 @@ class TrashScreen extends ConsumerWidget {
     );
   }
 
-  void _confirmPermanentDelete(BuildContext context, WidgetRef ref, NoteEntity note) {
+  void _confirmPermanentDelete(
+    BuildContext context,
+    WidgetRef ref,
+    NoteEntity note,
+  ) {
+    final tokens = NoteSyncTokens.of(context);
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Delete Permanently?'),
-        content: const Text(
+        content: Text(
           'This action cannot be undone. All text contents and attached Cloudinary media will be permanently deleted.',
+          style: TextStyle(color: tokens.inkSecondary),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Cancel'),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            style: TextButton.styleFrom(foregroundColor: tokens.danger),
             onPressed: () async {
-              Navigator.pop(context);
-              
+              Navigator.pop(dialogContext);
+
               final repo = sl<NoteRepository>();
-              final result = await repo.deleteNote(note.noteId, permanent: true);
-              
+              final result =
+                  await repo.deleteNote(note.noteId, permanent: true);
+
+              if (!context.mounted) return;
               result.fold(
                 (success) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -73,7 +85,7 @@ class TrashScreen extends ConsumerWidget {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text('Delete failed: ${failure.message}'),
-                      backgroundColor: Colors.red,
+                      backgroundColor: tokens.danger,
                       behavior: SnackBarBehavior.floating,
                     ),
                   );
@@ -89,10 +101,16 @@ class TrashScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = NoteSyncTokens.of(context);
     final trashNotesAsync = ref.watch(trashStreamProvider);
 
     return Scaffold(
+      backgroundColor: tokens.canvas,
       appBar: AppBar(
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        backgroundColor: tokens.canvas,
         title: const Text('Trash'),
       ),
       body: SafeArea(
@@ -100,86 +118,166 @@ class TrashScreen extends ConsumerWidget {
           data: (notes) {
             if (notes.isEmpty) {
               return Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.delete_outline, size: 64, color: Colors.grey.shade400),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Trash is empty',
-                      style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
-                    ),
-                  ],
+                child: Padding(
+                  padding: const EdgeInsets.all(NoteSyncSpacing.xxl),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.delete_outline_rounded,
+                        size: 48,
+                        color: tokens.inkMuted.withValues(alpha: 0.6),
+                      ),
+                      const SizedBox(height: NoteSyncSpacing.md),
+                      Text(
+                        'Trash is empty',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              color: tokens.inkSecondary,
+                            ),
+                      ),
+                      const SizedBox(height: NoteSyncSpacing.xs),
+                      Text(
+                        'Deleted notes appear here until permanently removed',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: tokens.inkMuted,
+                            ),
+                      ),
+                    ],
+                  ),
                 ),
               );
             }
 
-            return GridView.builder(
-              padding: const EdgeInsets.all(16.0),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 0.85,
-              ),
-              itemCount: notes.length,
-              itemBuilder: (context, index) {
-                final note = notes[index];
-                final plainBody = QuillHelper.toPlainText(note.body);
-                
-                return Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          note.title.isEmpty ? 'Untitled' : note.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                            color: note.title.isEmpty ? Colors.grey : null,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Expanded(
-                          child: Text(
-                            plainBody.isEmpty ? 'No text' : plainBody,
-                            maxLines: 4,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: plainBody.isEmpty ? Colors.grey.shade500 : Colors.grey.shade700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
+            final width = MediaQuery.of(context).size.width;
+            final columnCount = width > 600 ? 3 : 2;
+            final columns =
+                List<List<NoteEntity>>.generate(columnCount, (_) => []);
+            for (var i = 0; i < notes.length; i++) {
+              columns[i % columnCount].add(notes[i]);
+            }
+
+            return ListView(
+              padding: const EdgeInsets.all(NoteSyncSpacing.pageHorizontal),
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var col = 0; col < columnCount; col++) ...[
+                      if (col > 0) const SizedBox(width: NoteSyncSpacing.md),
+                      Expanded(
+                        child: Column(
                           children: [
-                            IconButton(
-                              icon: const Icon(Icons.restore, size: 20, color: Colors.green),
-                              tooltip: 'Restore Note',
-                              onPressed: () => _restoreNote(context, ref, note),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_forever, size: 20, color: Colors.red),
-                              tooltip: 'Delete Permanently',
-                              onPressed: () => _confirmPermanentDelete(context, ref, note),
-                            ),
+                            for (var row = 0;
+                                row < columns[col].length;
+                                row++) ...[
+                              if (row > 0)
+                                const SizedBox(height: NoteSyncSpacing.md),
+                              _buildTrashCard(
+                                context,
+                                ref,
+                                tokens,
+                                columns[col][row],
+                              ),
+                            ],
                           ],
                         ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+                      ),
+                    ],
+                  ],
+                ),
+              ],
             );
           },
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (err, stack) => Center(child: Text('Error loading trash: $err')),
+          error: (err, stack) => Center(
+            child: Text(
+              'Error loading trash: $err',
+              style: TextStyle(color: tokens.danger),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTrashCard(
+    BuildContext context,
+    WidgetRef ref,
+    NoteSyncTokens tokens,
+    NoteEntity note,
+  ) {
+    final plainBody = QuillHelper.toPlainText(note.body);
+    final hasTitle = note.title.trim().isNotEmpty;
+
+    return Material(
+      color: tokens.surface,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(NoteSyncRadii.card),
+        side: BorderSide(
+          color: tokens.border,
+          width: NoteSyncBorders.hairlineWidth,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              hasTitle ? note.title : 'Untitled',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: hasTitle ? tokens.inkPrimary : tokens.inkMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+            if (plainBody.isNotEmpty) ...[
+              const SizedBox(height: NoteSyncSpacing.sm),
+              Text(
+                plainBody,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: tokens.inkSecondary,
+                      fontSize: 13.5,
+                      height: 1.45,
+                    ),
+              ),
+            ],
+            const SizedBox(height: NoteSyncSpacing.md),
+            Divider(color: tokens.border, height: 1),
+            const SizedBox(height: NoteSyncSpacing.xs),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.restore_rounded,
+                    size: 20,
+                    color: tokens.accent,
+                  ),
+                  tooltip: 'Restore Note',
+                  onPressed: () => _restoreNote(context, ref, note),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.delete_forever_outlined,
+                    size: 20,
+                    color: tokens.danger,
+                  ),
+                  tooltip: 'Delete Permanently',
+                  onPressed: () => _confirmPermanentDelete(context, ref, note),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
