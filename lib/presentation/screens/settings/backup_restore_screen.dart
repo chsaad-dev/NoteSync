@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/di/injection_container.dart';
 import '../../../core/services/backup_service.dart';
+import '../../../core/theme/app_tokens.dart';
 
 class BackupRestoreScreen extends ConsumerStatefulWidget {
   const BackupRestoreScreen({super.key});
 
   @override
-  ConsumerState<BackupRestoreScreen> createState() => _BackupRestoreScreenState();
+  ConsumerState<BackupRestoreScreen> createState() =>
+      _BackupRestoreScreenState();
 }
 
 class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
@@ -21,13 +23,14 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
   }
 
   void _triggerExport() {
+    final tokens = NoteSyncTokens.of(context);
     final passwordController = TextEditingController();
     final confirmController = TextEditingController();
     final formKey = GlobalKey<FormState>();
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Export Backup'),
         content: SingleChildScrollView(
           child: Form(
@@ -35,10 +38,10 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
+                Text(
                   'Enter a secure password to encrypt your backup ZIP. '
                   'You will need this exact password to restore your notes later.',
-                  style: TextStyle(fontSize: 13, color: Colors.black87),
+                  style: TextStyle(fontSize: 13, color: tokens.inkSecondary),
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -46,7 +49,6 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                   obscureText: true,
                   decoration: const InputDecoration(
                     labelText: 'Password',
-                    border: OutlineInputBorder(),
                   ),
                   validator: (val) {
                     if (val == null || val.length < 6) {
@@ -61,7 +63,6 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                   obscureText: true,
                   decoration: const InputDecoration(
                     labelText: 'Confirm Password',
-                    border: OutlineInputBorder(),
                   ),
                   validator: (val) {
                     if (val != passwordController.text) {
@@ -76,20 +77,20 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Cancel'),
           ),
           TextButton(
             onPressed: () async {
               if (formKey.currentState?.validate() ?? false) {
-                Navigator.pop(context); // Close dialog
+                Navigator.pop(dialogContext);
                 _showLoading(true);
                 await Future.delayed(const Duration(milliseconds: 100));
 
                 try {
                   final backupService = sl<BackupService>();
                   await backupService.exportBackup(passwordController.text);
-                  
+
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
@@ -102,12 +103,15 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                   if (mounted) {
                     showDialog(
                       context: context,
-                      builder: (context) => AlertDialog(
-                        title: const Text('Export Failed', style: TextStyle(color: Colors.red)),
+                      builder: (errContext) => AlertDialog(
+                        title: Text(
+                          'Export Failed',
+                          style: TextStyle(color: tokens.danger),
+                        ),
                         content: Text(e.toString().replaceAll('Exception: ', '')),
                         actions: [
                           TextButton(
-                            onPressed: () => Navigator.pop(context),
+                            onPressed: () => Navigator.pop(errContext),
                             child: const Text('OK'),
                           ),
                         ],
@@ -127,6 +131,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
   }
 
   void _triggerImport() async {
+    final tokens = NoteSyncTokens.of(context);
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
@@ -134,7 +139,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
       );
 
       if (result == null || result.files.single.path == null) {
-        return; // User cancelled the picker
+        return;
       }
 
       final filePath = result.files.single.path!;
@@ -145,7 +150,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
 
       showDialog(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (dialogContext) => AlertDialog(
           title: const Text('Import Backup'),
           content: SingleChildScrollView(
             child: Form(
@@ -153,9 +158,9 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
+                  Text(
                     'Enter the password used to encrypt this backup file to decrypt and restore your notes.',
-                    style: TextStyle(fontSize: 13, color: Colors.black87),
+                    style: TextStyle(fontSize: 13, color: tokens.inkSecondary),
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
@@ -163,7 +168,6 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                     obscureText: true,
                     decoration: const InputDecoration(
                       labelText: 'Backup Password',
-                      border: OutlineInputBorder(),
                     ),
                     validator: (val) {
                       if (val == null || val.isEmpty) {
@@ -178,35 +182,38 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => Navigator.pop(dialogContext),
               child: const Text('Cancel'),
             ),
             TextButton(
               onPressed: () async {
                 if (formKey.currentState?.validate() ?? false) {
-                  Navigator.pop(context); // Close password dialog
+                  Navigator.pop(dialogContext);
                   _showLoading(true);
                   await Future.delayed(const Duration(milliseconds: 100));
 
                   try {
                     final backupService = sl<BackupService>();
-                    final summary = await backupService.importBackup(filePath, passwordController.text);
-                    
+                    final summary = await backupService.importBackup(
+                      filePath,
+                      passwordController.text,
+                    );
+
                     if (mounted) {
                       showDialog(
                         context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('Import Successful', style: TextStyle(color: Colors.green)),
+                        builder: (okContext) => AlertDialog(
+                          title: Text(
+                            'Import Successful',
+                            style: TextStyle(color: tokens.success),
+                          ),
                           content: Text(
                             'Notes imported: ${summary.imported}\n'
                             'Skipped conflicts: ${summary.skipped}',
                           ),
                           actions: [
                             TextButton(
-                              onPressed: () {
-                                Navigator.pop(context);
-                                // Trigger state refresh or just notify
-                              },
+                              onPressed: () => Navigator.pop(okContext),
                               child: const Text('OK'),
                             ),
                           ],
@@ -217,12 +224,17 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
                     if (mounted) {
                       showDialog(
                         context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('Import Failed', style: TextStyle(color: Colors.red)),
-                          content: Text(e.toString().replaceAll('Exception: ', '')),
+                        builder: (errContext) => AlertDialog(
+                          title: Text(
+                            'Import Failed',
+                            style: TextStyle(color: tokens.danger),
+                          ),
+                          content: Text(
+                            e.toString().replaceAll('Exception: ', ''),
+                          ),
                           actions: [
                             TextButton(
-                              onPressed: () => Navigator.pop(context),
+                              onPressed: () => Navigator.pop(errContext),
                               child: const Text('OK'),
                             ),
                           ],
@@ -240,159 +252,211 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
         ),
       );
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('File picker failed: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('File picker failed: $e'),
+            backgroundColor: tokens.danger,
+          ),
+        );
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final tokens = NoteSyncTokens.of(context);
+
     return Scaffold(
+      backgroundColor: tokens.canvas,
       appBar: AppBar(
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        backgroundColor: tokens.canvas,
         title: const Text('Backup & Restore'),
       ),
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.all(16.0),
+            padding: const EdgeInsets.all(NoteSyncSpacing.pageHorizontal),
             children: [
-              // Warning Container
-              Card(
-                color: Colors.amber.shade50,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: Colors.amber.shade200, width: 1.5),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.warning_amber_rounded, color: Colors.amber.shade800, size: 28),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'CRITICAL WARNING',
-                              style: TextStyle(fontWeight: FontWeight.bold, color: Colors.amber, fontSize: 13, letterSpacing: 0.5),
-                            ),
-                            SizedBox(height: 4),
-                            Text(
-                              'Backup encryption is password-protected. This password cannot be recovered by NoteSync. '
-                              'If you forget this password, your backup file will be permanently unreadable.',
-                              style: TextStyle(color: Colors.black87, fontSize: 13, height: 1.4),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+              Container(
+                padding: const EdgeInsets.all(NoteSyncSpacing.lg),
+                decoration: BoxDecoration(
+                  color: tokens.warning.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(NoteSyncRadii.card),
+                  border: Border.all(
+                    color: tokens.warning.withValues(alpha: 0.4),
+                    width: NoteSyncBorders.hairlineWidth,
                   ),
                 ),
-              ),
-              const SizedBox(height: 24),
-
-              // Export Card
-              Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: Colors.grey.shade300),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      color: tokens.warning,
+                      size: 24,
+                    ),
+                    const SizedBox(width: NoteSyncSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(Icons.upload_file_outlined, color: Theme.of(context).colorScheme.primary, size: 28),
-                          const SizedBox(width: 12),
-                          const Text(
-                            'Export Database Backup',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                          Text(
+                            'CRITICAL WARNING',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: tokens.warning,
+                              fontSize: 12,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Backup encryption is password-protected. This password cannot be recovered by NoteSync. '
+                            'If you forget this password, your backup file will be permanently unreadable.',
+                            style: TextStyle(
+                              color: tokens.inkSecondary,
+                              fontSize: 13,
+                              height: 1.4,
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Generate a password-encrypted ZIP archive containing all your notes and folders. '
-                        'You can share this file or save it securely on your device.',
-                        style: TextStyle(color: Colors.grey, fontSize: 13, height: 1.4),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: NoteSyncSpacing.xxl),
+              _buildActionCard(
+                tokens: tokens,
+                icon: Icons.upload_file_outlined,
+                title: 'Export Database Backup',
+                description:
+                    'Generate a password-encrypted ZIP archive containing all your notes and folders. '
+                    'You can share this file or save it securely on your device.',
+                action: SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      elevation: 0,
+                      shadowColor: Colors.transparent,
+                      surfaceTintColor: Colors.transparent,
+                      backgroundColor: tokens.accent,
+                      foregroundColor: tokens.onAccent,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(NoteSyncRadii.input),
                       ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 48,
-                        child: ElevatedButton(
-                          onPressed: _triggerExport,
-                          child: const Text('Export ZIP Backup'),
-                        ),
-                      ),
-                    ],
+                    ),
+                    onPressed: _triggerExport,
+                    child: const Text(
+                      'Export ZIP Backup',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-
-              // Import Card
-              Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: Colors.grey.shade300),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.download_for_offline_outlined, color: Theme.of(context).colorScheme.primary, size: 28),
-                          const SizedBox(width: 12),
-                          const Text(
-                            'Restore Database Backup',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                          ),
-                        ],
+              const SizedBox(height: NoteSyncSpacing.lg),
+              _buildActionCard(
+                tokens: tokens,
+                icon: Icons.download_for_offline_outlined,
+                title: 'Restore Database Backup',
+                description:
+                    'Restore notes and folders from a previously exported password-encrypted NoteSync backup ZIP. '
+                    'Duplicate notes will be skipped automatically.',
+                action: SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: tokens.surface,
+                      foregroundColor: tokens.inkPrimary,
+                      elevation: 0,
+                      side: BorderSide(
+                        color: tokens.border,
+                        width: NoteSyncBorders.hairlineWidth,
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Restore notes and folders from a previously exported password-encrypted NoteSync backup ZIP. '
-                        'Duplicate notes will be skipped automatically.',
-                        style: TextStyle(color: Colors.grey, fontSize: 13, height: 1.4),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(NoteSyncRadii.input),
                       ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 48,
-                        child: OutlinedButton(
-                          onPressed: _triggerImport,
-                          child: const Text('Import ZIP Backup'),
-                        ),
-                      ),
-                    ],
+                    ),
+                    onPressed: _triggerImport,
+                    child: const Text(
+                      'Import ZIP Backup',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ),
               ),
             ],
           ),
           if (_isLoading)
-            Stack(
+            const Stack(
               children: [
-                const ModalBarrier(
+                ModalBarrier(
                   dismissible: false,
                   color: Colors.black38,
                 ),
-                const Center(
+                Center(
                   child: CircularProgressIndicator(),
                 ),
               ],
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionCard({
+    required NoteSyncTokens tokens,
+    required IconData icon,
+    required String title,
+    required String description,
+    required Widget action,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(NoteSyncSpacing.lg),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(NoteSyncRadii.card),
+        border: Border.all(
+          color: tokens.border,
+          width: NoteSyncBorders.hairlineWidth,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: tokens.accent, size: 24),
+              const SizedBox(width: NoteSyncSpacing.md),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 16,
+                    color: tokens.inkPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: NoteSyncSpacing.sm),
+          Text(
+            description,
+            style: TextStyle(
+              color: tokens.inkMuted,
+              fontSize: 13,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: NoteSyncSpacing.lg),
+          action,
         ],
       ),
     );

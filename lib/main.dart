@@ -8,7 +8,9 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
 import 'core/di/injection_container.dart' as di;
+import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/app_tokens.dart';
 import 'presentation/providers/auth_provider.dart';
 import 'presentation/providers/biometric_provider.dart';
 import 'presentation/providers/theme_provider.dart';
@@ -113,35 +115,57 @@ class _AppInitializerState extends State<AppInitializer> {
       );
     }
 
+    final isDark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    final colors = isDark ? NoteSyncColors.dark : NoteSyncColors.light;
+    final accent = NoteSyncAccentPreset.amber.resolve(isDark: isDark);
+    final onAccent = NoteSyncAccentPreset.amber.resolveOnAccent(isDark: isDark);
+
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       home: Scaffold(
-        backgroundColor: const Color(0xFF4834BF), // Matches splash color exactly
+        backgroundColor: colors.canvas,
         body: Center(
           child: _error != null
               ? Padding(
-                  padding: const EdgeInsets.all(24.0),
+                  padding: const EdgeInsets.all(NoteSyncSpacing.xxl),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.error_outline, size: 64, color: Colors.white),
-                      const SizedBox(height: 16),
-                      const Text(
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 48,
+                        color: colors.danger,
+                      ),
+                      const SizedBox(height: NoteSyncSpacing.lg),
+                      Text(
                         'Failed to initialize app',
                         style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
+                          color: colors.inkPrimary,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: NoteSyncSpacing.sm),
                       Text(
                         _error!,
-                        style: const TextStyle(color: Colors.white70, fontSize: 14),
+                        style: TextStyle(
+                          color: colors.inkSecondary,
+                          fontSize: 13.5,
+                        ),
                         textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: NoteSyncSpacing.xxl),
                       ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          elevation: 0,
+                          shadowColor: Colors.transparent,
+                          surfaceTintColor: Colors.transparent,
+                          backgroundColor: accent,
+                          foregroundColor: onAccent,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(NoteSyncRadii.input),
+                          ),
+                        ),
                         onPressed: () {
                           setState(() {
                             _error = null;
@@ -158,23 +182,23 @@ class _AppInitializerState extends State<AppInitializer> {
                   children: [
                     Image.asset(
                       'assets/icon/splash_icon.png',
-                      width: 180,
-                      height: 180,
+                      width: 140,
+                      height: 140,
                       errorBuilder: (context, error, stackTrace) {
-                        return const Icon(
-                          Icons.sync,
-                          size: 80,
-                          color: Colors.white,
+                        return Icon(
+                          Icons.note_alt_outlined,
+                          size: 64,
+                          color: accent,
                         );
                       },
                     ),
-                    const SizedBox(height: 24),
-                    const SizedBox(
-                      width: 32,
-                      height: 32,
+                    const SizedBox(height: NoteSyncSpacing.xxl),
+                    SizedBox(
+                      width: 24,
+                      height: 24,
                       child: CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                        strokeWidth: 3.0,
+                        valueColor: AlwaysStoppedAnimation<Color>(accent),
+                        strokeWidth: 2.5,
                       ),
                     ),
                   ],
@@ -223,8 +247,8 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       }
     });
 
-    // 2. Periodic Timer (Every 2 minutes)
-    _syncTimer = Timer.periodic(const Duration(minutes: 2), (timer) {
+    // 2. Periodic Timer (Every 5 minutes)
+    _syncTimer = Timer.periodic(const Duration(minutes: 5), (timer) {
       _triggerBackgroundSync();
     });
   }
