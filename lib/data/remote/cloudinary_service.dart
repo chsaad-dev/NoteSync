@@ -5,12 +5,14 @@ import 'package:path/path.dart' as p;
 
 class CloudinaryService {
   final String _workerUrl;
+  final http.Client _client;
 
   String get _normalizedWorkerUrl => _workerUrl.endsWith('/') 
       ? _workerUrl.substring(0, _workerUrl.length - 1) 
       : _workerUrl;
 
-  CloudinaryService(this._workerUrl, [String? _]);
+  CloudinaryService(this._workerUrl, [String? _, http.Client? client])
+      : _client = client ?? http.Client();
 
   String? _extractPublicId(String url) {
     try {
@@ -45,8 +47,14 @@ class CloudinaryService {
       throw Exception('File does not exist at $filePath');
     }
 
+    final ext = p.extension(filePath).toLowerCase();
+    String resourceType = 'image';
+    if (ext == '.mp4' || ext == '.mov' || ext == '.avi' || ext == '.mkv') {
+      resourceType = 'video';
+    }
+
     final fileSize = await file.length();
-    final signResponse = await http.post(
+    final signResponse = await _client.post(
       Uri.parse('$_normalizedWorkerUrl/sign-upload'),
       headers: {
         'Authorization': 'Bearer $idToken',
@@ -54,11 +62,27 @@ class CloudinaryService {
       },
       body: json.encode({
         'fileSize': fileSize,
+        'resource_type': resourceType,
       }),
     );
 
     if (signResponse.statusCode != 200) {
-      throw Exception('Worker /sign-upload failed (${signResponse.statusCode}): ${signResponse.body}');
+      String? serverError;
+      try {
+        final errJson = json.decode(signResponse.body) as Map<String, dynamic>;
+        serverError = errJson['error'] as String?;
+      } catch (_) {}
+
+      if (signResponse.statusCode == 503) {
+        throw Exception(serverError ?? 'Uploads are temporarily unavailable. Please try again later.');
+      }
+      if (signResponse.statusCode == 413) {
+        throw Exception(serverError ?? 'File exceeds the maximum allowed upload size.');
+      }
+      if (signResponse.statusCode == 403) {
+        throw Exception(serverError ?? 'Upload rejected: storage quota exceeded or media type disabled.');
+      }
+      throw Exception(serverError ?? 'Upload authorization failed (${signResponse.statusCode}).');
     }
 
     final signData = json.decode(signResponse.body) as Map<String, dynamic>;
@@ -75,12 +99,6 @@ class CloudinaryService {
       );
     }
 
-    final ext = p.extension(filePath).toLowerCase();
-    String resourceType = 'image';
-    if (ext == '.mp4' || ext == '.mov' || ext == '.avi' || ext == '.mkv') {
-      resourceType = 'video';
-    }
-
     final uploadUri = Uri.parse('https://api.cloudinary.com/v1_1/$cloudName/$resourceType/upload');
     final request = http.MultipartRequest('POST', uploadUri);
     
@@ -91,7 +109,7 @@ class CloudinaryService {
     
     request.files.add(await http.MultipartFile.fromPath('file', filePath));
 
-    final streamedResponse = await request.send();
+    final streamedResponse = await _client.send(request);
     final response = await http.Response.fromStream(streamedResponse);
 
     if (response.statusCode != 200) {
@@ -99,7 +117,7 @@ class CloudinaryService {
     }
 
     // Call commit endpoint on Worker to register server-side storage usage increment
-    final commitResponse = await http.post(
+    final commitResponse = await _client.post(
       Uri.parse('$_normalizedWorkerUrl/commit-upload'),
       headers: {
         'Authorization': 'Bearer $idToken',

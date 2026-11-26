@@ -1,3 +1,11 @@
+import 'dart:math' as math;
+
+const int kDefaultMaxStorageBytes = 104857600; // Default 100MB in bytes
+
+int effectiveStorageLimit(int profileMaxStorage, int configDefaultMaxStorageBytes) {
+  return math.min(profileMaxStorage, configDefaultMaxStorageBytes);
+}
+
 class UserProfile {
   final String uid;
   final String email;
@@ -22,7 +30,7 @@ class UserProfile {
       displayName: map['displayName'] as String? ?? '',
       photoUrl: map['photoUrl'] as String?,
       usedStorage: map['usedStorage'] as int? ?? 0,
-      maxStorage: map['maxStorage'] as int? ?? 314572800, // Default 300MB in bytes
+      maxStorage: map['maxStorage'] as int? ?? kDefaultMaxStorageBytes, // Default 100MB in bytes
     );
   }
 

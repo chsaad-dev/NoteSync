@@ -67,7 +67,7 @@ NoteSync strictly adheres to **Clean Architecture** principles decoupled into do
 
 ### 3. Media Attachments via Cloudinary
 *   **Signed Media Uploads**: Secure image and video attachments. Direct access keys are never stored on the client; instead, uploads are proxy-signed by the backend Cloudflare Worker using secure HMAC credentials.
-*   **Dynamic Cloud Storage Quota**: User cloud storage limits are enforced dynamically (defaulting to 300MB, fetched from Firestore rules). The Worker validates files on `/sign-upload` and tracks usage inside Firestore on `/commit-upload` and `/delete-media` to prevent quota abuse.
+*   **Dynamic Cloud Storage Quota**: User cloud storage limits are enforced dynamically (defaulting to 100MB, fetched from Firestore `config/storage_limits`). The Worker validates files on `/sign-upload` and tracks usage inside Firestore on `/commit-upload` and `/delete-media` to prevent quota abuse.
 
 ### 4. Advanced Security Infrastructure
 *   **AES-256 Client-Side Encryption**: Note bodies are encrypted locally in Isar using AES-256 (via the `encrypt` package). Secret keys are dynamically generated per user and stored securely in Android's Keystore or iOS's Keychain via `FlutterSecureStorage`.

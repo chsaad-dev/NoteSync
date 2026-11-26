@@ -38,5 +38,16 @@ service cloud.firestore {
       allow read: if true;
       allow write: if false;
     }
+
+    // Remote configuration documents (read-only for clients, managed via Firebase Console / Admin SDK)
+    match /config/media_limits {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /config/storage_limits {
+      allow read: if true;
+      allow write: if false;
+    }
   }
 }

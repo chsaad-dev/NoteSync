@@ -91,5 +91,17 @@ void main() {
       expect(profile1, equals(profile2));
       expect(profile1.hashCode, equals(profile2.hashCode));
     });
+
+    test('fromMap defaults maxStorage to 100MB (104857600 bytes)', () {
+      final profile = UserProfile.fromMap({'email': 'a@b.com'}, 'u1');
+      expect(profile.maxStorage, equals(104857600));
+    });
+
+    test('effectiveStorageLimit returns min(profileMax, configMax)', () {
+      // Legacy 300MB user capped by 100MB config
+      expect(effectiveStorageLimit(314572800, 104857600), equals(104857600));
+      // Lower per-user cap preserved when below config
+      expect(effectiveStorageLimit(52428800, 104857600), equals(52428800));
+    });
   });
 }

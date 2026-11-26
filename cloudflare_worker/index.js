@@ -2,6 +2,14 @@
 // Implements Firebase ID token JWT verification, rate limiting via KV, Cloudinary signing/deletions, Firestore purging,
 // Cloudinary storage limits validation, multi-device sessions, and worker-mediated public note sharing.
 
+function optimizeCloudinaryUrl(url, width = 1200) {
+  if (!url || !url.includes('res.cloudinary.com') || !url.includes('/image/upload/')) {
+    return url;
+  }
+  if (url.includes('/upload/f_auto')) return url;
+  return url.replace('/image/upload/', `/image/upload/f_auto,q_auto,w_${width}/`);
+}
+
 export default {
   async fetch(request, env) {
     // 1. CORS headers
@@ -147,9 +155,10 @@ export default {
     <div class="media-gallery">
       ${mediaUrls.map(url => {
         const isVideo = url.toLowerCase().includes('.mp4') || url.toLowerCase().includes('.mov');
+        const displayUrl = isVideo ? url : optimizeCloudinaryUrl(url, 1200);
         return isVideo 
-          ? `<video src="${url}" controls></video>`
-          : `<img src="${url}" alt="Attachment" />`;
+          ? `<video src="${displayUrl}" controls></video>`
+          : `<img src="${displayUrl}" alt="Attachment" />`;
       }).join('')}
     </div>
     ` : ''}
@@ -219,13 +228,51 @@ export default {
       if (pathname === '/sign-upload') {
         const body = await request.json().catch(() => ({}));
         const fileSize = parseInt(body.fileSize, 10) || 0;
+        const resourceType = (body.resource_type || body.resourceType || 'image').toString().toLowerCase();
+
+        // Fetch media kill switch & per-file limits (config/media_limits)
+        const mediaLimitsUrl = `https://firestore.googleapis.com/v1/projects/${firebaseProjectId}/databases/(default)/documents/config/media_limits`;
+        const mediaLimitsResp = await fetch(mediaLimitsUrl, {
+          headers: { 'Authorization': `Bearer ${serviceAccountToken}` }
+        });
+        let uploadsEnabled = true;
+        let videosEnabled = false;
+        let maxFileBytes = 10485760; // 10 MB default
+        if (mediaLimitsResp.ok) {
+          const mediaLimitsData = await mediaLimitsResp.json();
+          const fields = mediaLimitsData.fields || {};
+          uploadsEnabled = fields.uploadsEnabled?.booleanValue ?? true;
+          videosEnabled = fields.videosEnabled?.booleanValue ?? false;
+          maxFileBytes = parseInt(fields.maxFileBytes?.integerValue, 10) || maxFileBytes;
+        }
+
+        if (!uploadsEnabled) {
+          return new Response(
+            JSON.stringify({ error: 'Uploads are temporarily disabled' }),
+            { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        if (resourceType === 'video' && !videosEnabled) {
+          return new Response(
+            JSON.stringify({ error: 'Video uploads are currently disabled' }),
+            { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        if (fileSize > maxFileBytes) {
+          return new Response(
+            JSON.stringify({ error: `File exceeds maximum allowed size (${formatMB(maxFileBytes)} MB).` }),
+            { status: 413, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
 
         // Fetch config limits
         const configUrl = `https://firestore.googleapis.com/v1/projects/${firebaseProjectId}/databases/(default)/documents/config/storage_limits`;
         const configResp = await fetch(configUrl, {
           headers: { 'Authorization': `Bearer ${serviceAccountToken}` }
         });
-        let defaultMaxStorageBytes = 314572800; // 300MB default
+        let defaultMaxStorageBytes = 104857600; // 100MB default
         if (configResp.ok) {
           const configData = await configResp.json();
           defaultMaxStorageBytes = parseInt(configData.fields.defaultMaxStorageBytes?.integerValue, 10) || defaultMaxStorageBytes;
@@ -243,7 +290,8 @@ export default {
         if (profileResp.ok) {
           const profileData = await profileResp.json();
           usedStorage = parseInt(profileData.fields.usedStorage?.integerValue, 10) || 0;
-          maxStorage = parseInt(profileData.fields.maxStorage?.integerValue, 10) || defaultMaxStorageBytes;
+          const profileMax = parseInt(profileData.fields.maxStorage?.integerValue, 10) || defaultMaxStorageBytes;
+          maxStorage = Math.min(profileMax, defaultMaxStorageBytes);
         } else if (profileResp.status === 404) {
           // Initialize user profile
           const initProfile = {
@@ -329,7 +377,7 @@ export default {
         });
 
         let currentUsed = 0;
-        let maxStorage = 314572800;
+        let maxStorage = 104857600;
         let email = decodedToken.email || "";
 
         if (profileResp.ok) {
