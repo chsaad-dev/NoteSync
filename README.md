@@ -60,14 +60,16 @@ NoteSync strictly adheres to **Clean Architecture** principles decoupled into do
 
 ### 2. Offline-First Sync Engine
 *   **Local-First Writes**: Notes are written immediately to the local Isar database, ensuring instantaneous user feedback.
-*   **Two-Way Synchronization**: Automatically merges local database edits with Firestore records. The sync is triggered on application startup, network connectivity recovery, application resume, or via a 2-minute periodic background timer.
+*   **Two-Way Synchronization**: Automatically merges local database edits with Firestore records. The sync is triggered on application startup, network connectivity recovery, application resume, or via a 5-minute periodic background timer (filtering pulls by `updatedAt > lastSyncTimestamp` to minimize Firestore reads).
 *   **Deterministic Conflict Resolution**:
     *   **Last-Write-Wins (LWW)**: Applies when timestamps differ by more than 5 seconds.
     *   **Conflict-Copy**: If changes occur on different devices within 5 seconds, a new note appended with `(conflict copy)` is created alongside the original note to prevent data loss.
 
 ### 3. Media Attachments via Cloudinary
-*   **Signed Media Uploads**: Secure image and video attachments. Direct access keys are never stored on the client; instead, uploads are proxy-signed by the backend Cloudflare Worker using secure HMAC credentials.
-*   **Dynamic Cloud Storage Quota**: User cloud storage limits are enforced dynamically (defaulting to 100MB, fetched from Firestore `config/storage_limits`). The Worker validates files on `/sign-upload` and tracks usage inside Firestore on `/commit-upload` and `/delete-media` to prevent quota abuse.
+*   **Signed Media Uploads & Compression**: Images are compressed client-side (`maxWidth: 1600`, `maxHeight: 1600`, `imageQuality: 75`) before upload, with video uploads gated behind `kVideosEnabled` and server-side `config/media_limits.videosEnabled`. Direct API secrets are never stored on the client; uploads are proxy-signed by the Cloudflare Worker.
+*   **Remote Kill Switch & Per-File Limits**: Firestore `config/media_limits` (`uploadsEnabled`, `videosEnabled`, `maxFileBytes` defaulting to 10 MB) lets you disable uploads or adjust limits without an app update.
+*   **Dynamic Cloud Storage Quota**: User cloud storage limits are enforced dynamically (defaulting to 100 MB, fetched from Firestore `config/storage_limits`, capped at `min(profile.maxStorage, config.defaultMaxStorageBytes)`). The Worker validates files on `/sign-upload` and tracks usage inside Firestore on `/commit-upload` and `/delete-media`.
+*   **Optimized Delivery & Graceful Fallbacks**: Display-time `optimizeCloudinaryUrl()` injects `f_auto,q_auto,w_<width>` transforms without mutating stored `mediaUrls`, and all network image widgets provide loading and broken-image placeholders.
 
 ### 4. Advanced Security Infrastructure
 *   **AES-256 Client-Side Encryption**: Note bodies are encrypted locally in Isar using AES-256 (via the `encrypt` package). Secret keys are dynamically generated per user and stored securely in Android's Keystore or iOS's Keychain via `FlutterSecureStorage`.
@@ -83,8 +85,9 @@ NoteSync strictly adheres to **Clean Architecture** principles decoupled into do
 *   **Multi-Device Session Tracking**: Lists active login sessions (device model, OS version, last active time, unique ID) inside the settings panel.
 *   **Remote Session Revocation**: Logging out of a device remotely immediately signals a live Firestore listener on the target device, triggering a local database wipe, secure storage purge, and account logout.
 
-### 7. Custom Aesthetics
-*   **Modern Theme System**: Features a sleek UI with slate/indigo color tokens, dynamic dark mode, OLED Pure Black mode, customizable accent colors, and custom typography configurations.
+### 7. Custom Aesthetics & Design System
+*   **Calm 90 / 8 / 2 Design System**: Built on custom `NoteSyncTokens` (`ThemeExtension`), 1dp hairline borders, zero-elevation surfaces, and generous editorial typography (`1.55` editor line height).
+*   **Themes, Accents & Fonts**: Supports Light, Dark, and OLED Pure Black modes, 4 curated accent presets (`amber`, `ink`, `sage`, `slate`), and customizable typography (`Modern Sans`, `Elegant Serif`, `Technical Mono`) persisted in `FlutterSecureStorage`.
 
 ---
 
@@ -130,8 +133,11 @@ NoteSync strictly adheres to **Clean Architecture** principles decoupled into do
 │   │   ├── services/
 │   │   │   └── backup_service.dart       # Encrypted ZIP backup/restore
 │   │   ├── theme/
-│   │   │   └── theme_provider.dart       # Colors, OLED black, custom fonts
+│   │   │   ├── app_colors.dart           # 90/8/2 palettes & curated accent presets
+│   │   │   ├── app_theme.dart            # Material 3 ThemeData builder
+│   │   │   └── app_tokens.dart           # Spacing, radii, borders, & NoteSyncTokens
 │   │   └── utils/
+│   │       ├── cloudinary_url_helper.dart # Display-time Cloudinary URL optimization
 │   │       └── quill_helper.dart         # Quill delta to plain text/HTML mapping
 │   ├── data/
 │   │   ├── local/
@@ -162,8 +168,8 @@ NoteSync strictly adheres to **Clean Architecture** principles decoupled into do
 │   │   │   ├── settings/                 # Settings screen and active sessions screen
 │   │   │   ├── trash/                    # Deleted notes screen
 │   │   │   └── vault/                    # Secure biometric locked vault screen
-│   │   ├── widgets/                      # Shared reusable UI elements
-│   │   └── providers/                    # Riverpod view models
+│   │   ├── widgets/                      # NoteCard, FilterPillBar, NotesDrawer
+│   │   └── providers/                    # Riverpod view models & media limits config
 │   ├── firebase_options.dart             # Generated Firebase configurations
 │   └── main.dart                         # App initialization and lifecycle hooks
 └── test/                                 # Complete unit and widget tests
@@ -203,7 +209,7 @@ flutter pub get
    dart pub global activate flutterfire_cli
    flutterfire configure
    ```
-6. Deploy the Firestore security rules:
+6. Deploy the Firestore security rules and create the remote config docs (`config/media_limits` and `config/storage_limits`):
    ```bash
    firebase deploy --only firestore:rules
    ```
