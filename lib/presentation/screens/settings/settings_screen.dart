@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/di/injection_container.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/utils/cloudinary_url_helper.dart';
+import '../../../domain/entities/user_profile.dart';
+import '../../../domain/usecases/delete_account.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/theme_provider.dart';
 import '../../providers/biometric_provider.dart';
 import '../../providers/sync_provider.dart';
+import '../../providers/theme_provider.dart';
 import '../../providers/user_profile_provider.dart';
-import '../../../core/di/injection_container.dart';
-import '../../../domain/usecases/delete_account.dart';
 import 'active_sessions_screen.dart';
 import 'backup_restore_screen.dart';
 import 'edit_profile_screen.dart';
@@ -15,30 +19,49 @@ class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   void _confirmDeleteAccount(BuildContext context, WidgetRef ref) {
+    final tokens = NoteSyncTokens.of(context);
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Your Account?', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-        content: const Text(
+      builder: (dialogContext) => AlertDialog(
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        backgroundColor: tokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(NoteSyncRadii.card),
+          side: BorderSide(
+            color: tokens.border,
+            width: NoteSyncBorders.hairlineWidth,
+          ),
+        ),
+        title: Text(
+          'Delete Your Account?',
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                color: tokens.inkPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+        ),
+        content: Text(
           'Warning: This action is permanent. All your notes in the cloud (Firestore), '
           'all uploaded images/videos (Cloudinary), and all local app data will be completely deleted. '
           'You will be signed out immediately.',
+          style: TextStyle(color: tokens.inkSecondary),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            style: TextButton.styleFrom(foregroundColor: tokens.inkSecondary),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Cancel'),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            style: TextButton.styleFrom(foregroundColor: tokens.danger),
             onPressed: () async {
-              Navigator.pop(context); // Close dialog
-              
-              // Show progress dialog
+              Navigator.pop(dialogContext);
+
               showDialog(
                 context: context,
                 barrierDismissible: false,
-                builder: (context) => const AlertDialog(
+                builder: (_) => const AlertDialog(
                   content: Row(
                     children: [
                       CircularProgressIndicator(),
@@ -53,8 +76,8 @@ class SettingsScreen extends ConsumerWidget {
               final result = await deleteAccountUseCase();
 
               if (context.mounted) {
-                Navigator.pop(context); // Close progress dialog
-                
+                Navigator.pop(context);
+
                 result.fold(
                   (success) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -63,13 +86,13 @@ class SettingsScreen extends ConsumerWidget {
                         behavior: SnackBarBehavior.floating,
                       ),
                     );
-                    Navigator.pop(context); // Exit settings screen
+                    Navigator.pop(context);
                   },
                   (failure) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text('Purging failed: ${failure.message}'),
-                        backgroundColor: Colors.red,
+                        backgroundColor: tokens.danger,
                         behavior: SnackBarBehavior.floating,
                       ),
                     );
@@ -84,50 +107,151 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildColorDot(WidgetRef ref, String colorKey, Color color, String activeKey) {
-    final isActive = colorKey == activeKey;
+  Widget _buildColorDot(
+    BuildContext context,
+    WidgetRef ref,
+    NoteSyncAccentPreset preset,
+    String activeKey,
+  ) {
+    final tokens = NoteSyncTokens.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final swatchColor = preset.resolve(isDark: isDark);
+    final checkColor = preset.resolveOnAccent(isDark: isDark);
+    final isActive = preset.key == activeKey;
+
     return GestureDetector(
-      onTap: () => ref.read(themeProvider.notifier).setPrimaryColor(colorKey),
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: isActive
-              ? Border.all(color: Colors.white, width: 3)
-              : null,
-          boxShadow: [
-            BoxShadow(
-              color: color.withOpacity(0.4),
-              blurRadius: isActive ? 8 : 4,
-              offset: const Offset(0, 2),
+      onTap: () => ref.read(themeProvider.notifier).setPrimaryColor(preset.key),
+      child: Tooltip(
+        message: preset.label,
+        child: Container(
+          width: 40,
+          height: 40,
+          padding: const EdgeInsets.all(2.5),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: isActive ? tokens.inkPrimary : tokens.border,
+              width: isActive ? 2.0 : NoteSyncBorders.hairlineWidth,
             ),
-          ],
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              color: swatchColor,
+              shape: BoxShape.circle,
+            ),
+            child: isActive
+                ? Icon(Icons.check_rounded, color: checkColor, size: 18)
+                : null,
+          ),
         ),
-        child: isActive
-            ? const Icon(Icons.check, color: Colors.white, size: 20)
-            : null,
+      ),
+    );
+  }
+
+  Widget _buildSectionGroup(NoteSyncTokens tokens, List<Widget> children) {
+    return Container(
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(NoteSyncRadii.card),
+        border: Border.all(
+          color: tokens.border,
+          width: NoteSyncBorders.hairlineWidth,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      ),
+    );
+  }
+
+  Widget _buildSectionLabel(BuildContext context, NoteSyncTokens tokens, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: NoteSyncSpacing.sm),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: tokens.inkMuted,
+              fontSize: 11.5,
+              letterSpacing: 0.9,
+            ),
+      ),
+    );
+  }
+
+  Widget _buildAvatar(NoteSyncTokens tokens, String? photoUrl, String initial) {
+    if (photoUrl == null || photoUrl.isEmpty) {
+      return _buildInitialAvatar(tokens, initial);
+    }
+
+    return Container(
+      width: 56,
+      height: 56,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: tokens.border,
+          width: NoteSyncBorders.hairlineWidth,
+        ),
+      ),
+      child: ClipOval(
+        child: Image.network(
+          optimizeCloudinaryUrl(photoUrl, width: 200),
+          width: 56,
+          height: 56,
+          fit: BoxFit.cover,
+          loadingBuilder: (context, child, loadingProgress) {
+            if (loadingProgress == null) return child;
+            return _buildInitialAvatar(tokens, initial);
+          },
+          errorBuilder: (context, error, stackTrace) =>
+              _buildInitialAvatar(tokens, initial),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInitialAvatar(NoteSyncTokens tokens, String initial) {
+    return Container(
+      width: 56,
+      height: 56,
+      decoration: BoxDecoration(
+        color: tokens.subtleFill,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: tokens.border,
+          width: NoteSyncBorders.hairlineWidth,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        initial,
+        style: TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.w600,
+          color: tokens.inkPrimary,
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = NoteSyncTokens.of(context);
     final themeState = ref.watch(themeProvider);
     final biometricState = ref.watch(biometricProvider);
     final syncState = ref.watch(syncProvider);
     final authState = ref.watch(authProvider);
     final userProfileAsync = ref.watch(userProfileProvider);
 
-    // Format last synced time
     String syncTimeText = 'Never';
     if (syncState.lastSyncTime != null) {
       final t = syncState.lastSyncTime!;
-      syncTimeText = '${t.day}/${t.month}/${t.year} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+      syncTimeText =
+          '${t.day}/${t.month}/${t.year} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
     }
 
-    // Listen to biometric error notifications
     ref.listen<String?>(
       biometricProvider.select((s) => s.error),
       (previous, next) {
@@ -135,7 +259,7 @@ class SettingsScreen extends ConsumerWidget {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(next),
-              backgroundColor: Theme.of(context).colorScheme.error,
+              backgroundColor: tokens.danger,
               behavior: SnackBarBehavior.floating,
             ),
           );
@@ -145,447 +269,504 @@ class SettingsScreen extends ConsumerWidget {
     );
 
     return Scaffold(
+      backgroundColor: tokens.canvas,
       appBar: AppBar(
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        backgroundColor: tokens.canvas,
         title: const Text('Settings'),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.all(NoteSyncSpacing.pageHorizontal),
         children: [
-          // Section: User Profile Header
           userProfileAsync.when(
             data: (profile) {
               if (profile == null) return const SizedBox.shrink();
               final email = profile.email;
-              final fallbackInitials = (profile.displayName.isNotEmpty ? profile.displayName : email)
-                  .substring(0, 1)
-                  .toUpperCase();
+              final initialSource =
+                  profile.displayName.isNotEmpty ? profile.displayName : email;
+              final fallbackInitial = initialSource.isNotEmpty
+                  ? initialSource.substring(0, 1).toUpperCase()
+                  : 'N';
 
               return Column(
                 children: [
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 16.0, horizontal: 12.0),
-                      child: Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 32,
-                            backgroundColor: Colors.transparent,
-                            child: ClipOval(
-                              child: profile.photoUrl != null
-                                  ? Image.network(
-                                      profile.photoUrl!,
-                                      width: 64,
-                                      height: 64,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (context, error, stackTrace) =>
-                                          Container(
-                                            width: 64,
-                                            height: 64,
-                                            decoration: BoxDecoration(
-                                              gradient: LinearGradient(
-                                                colors: [
-                                                  Theme.of(context).colorScheme.primary,
-                                                  Theme.of(context).colorScheme.secondary,
-                                                ],
-                                                begin: Alignment.topLeft,
-                                                end: Alignment.bottomRight,
-                                              ),
-                                            ),
-                                            alignment: Alignment.center,
-                                            child: Text(
-                                              fallbackInitials,
-                                              style: const TextStyle(
-                                                fontSize: 24,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.white,
-                                              ),
-                                            ),
-                                          ),
-                                    )
-                                  : Container(
-                                      width: 64,
-                                      height: 64,
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            Theme.of(context).colorScheme.primary,
-                                            Theme.of(context).colorScheme.secondary,
-                                          ],
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
+                  _buildSectionGroup(
+                    tokens,
+                    [
+                      Padding(
+                        padding: const EdgeInsets.all(NoteSyncSpacing.lg),
+                        child: Row(
+                          children: [
+                            _buildAvatar(tokens, profile.photoUrl, fallbackInitial),
+                            const SizedBox(width: NoteSyncSpacing.lg),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    profile.displayName.isNotEmpty
+                                        ? profile.displayName
+                                        : 'NoteSync User',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w600,
+                                          color: tokens.inkPrimary,
                                         ),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        fallbackInitials,
-                                        style: const TextStyle(
-                                          fontSize: 24,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.white,
-                                        ),
-                                      ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    email,
+                                    style: TextStyle(
+                                      color: tokens.inkMuted,
+                                      fontSize: 13,
                                     ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  profile.displayName.isNotEmpty ? profile.displayName : 'NoteSync User',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  email,
-                                  style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
+                            IconButton(
+                              icon: Icon(
+                                Icons.edit_outlined,
+                                size: 20,
+                                color: tokens.inkSecondary,
+                              ),
+                              tooltip: 'Edit Profile',
+                              onPressed: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) =>
+                                        const EditProfileScreen(),
+                                  ),
+                                );
+                              },
                             ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.edit_outlined),
-                            tooltip: 'Edit Profile',
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (context) => const EditProfileScreen()),
-                              );
-                            },
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: NoteSyncSpacing.xxl),
                 ],
               );
             },
             loading: () => const Padding(
-              padding: EdgeInsets.only(bottom: 24.0),
+              padding: EdgeInsets.only(bottom: NoteSyncSpacing.xxl),
               child: Center(child: CircularProgressIndicator()),
             ),
             error: (err, stack) => const SizedBox.shrink(),
           ),
-          // Section: Aesthetics & Behavior
-          const Text(
-            'APPEARANCE & SECURITY',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, letterSpacing: 1.0, color: Colors.grey),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Theme Mode Selector
-                ListTile(
-                  leading: const Icon(Icons.palette_outlined),
-                  title: const Text('Theme Mode'),
-                  subtitle: const Text('Select how NoteSync should look'),
-                  trailing: DropdownButton<ThemeMode>(
-                    value: themeState.themeMode,
-                    underline: const SizedBox(),
-                    onChanged: (mode) {
-                      if (mode != null) {
-                        ref.read(themeProvider.notifier).setThemeMode(mode);
-                      }
-                    },
-                    items: const [
-                      DropdownMenuItem(
-                        value: ThemeMode.system,
-                        child: Text('System'),
-                      ),
-                      DropdownMenuItem(
-                        value: ThemeMode.light,
-                        child: Text('Light'),
-                      ),
-                      DropdownMenuItem(
-                        value: ThemeMode.dark,
-                        child: Text('Dark'),
-                      ),
-                    ],
-                  ),
+
+          _buildSectionLabel(context, tokens, 'APPEARANCE & SECURITY'),
+          _buildSectionGroup(
+            tokens,
+            [
+              ListTile(
+                leading: Icon(Icons.palette_outlined, color: tokens.inkSecondary),
+                title: Text('Theme Mode', style: TextStyle(color: tokens.inkPrimary)),
+                subtitle: Text(
+                  'Select how NoteSync should look',
+                  style: TextStyle(color: tokens.inkMuted, fontSize: 12.5),
                 ),
-                // OLED Pure Black Switch (Only visible if Dark or System mode selected)
-                if (themeState.themeMode != ThemeMode.light) ...[
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.brightness_2_outlined),
-                    title: const Text('OLED Pure Black'),
-                    subtitle: const Text('Use solid pitch black in dark theme'),
-                    trailing: Switch(
-                      value: themeState.isPureBlack,
-                      onChanged: (val) => ref.read(themeProvider.notifier).setPureBlack(val),
-                    ),
-                  ),
-                ],
-                const Divider(height: 1),
-                // Typography selector
-                ListTile(
-                  leading: const Icon(Icons.font_download_outlined),
-                  title: const Text('Typography Font'),
-                  subtitle: const Text('Change the app text style'),
-                  trailing: DropdownButton<String>(
-                    value: themeState.fontFamilyKey,
-                    underline: const SizedBox(),
-                    onChanged: (fontKey) {
-                      if (fontKey != null) {
-                        ref.read(themeProvider.notifier).setFontFamily(fontKey);
-                      }
-                    },
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'sansSerif',
-                        child: Text('Modern Sans'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'serif',
-                        child: Text('Elegant Serif'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'monospace',
-                        child: Text('Technical Mono'),
-                      ),
-                    ],
-                  ),
+                trailing: DropdownButton<ThemeMode>(
+                  value: themeState.themeMode,
+                  underline: const SizedBox(),
+                  dropdownColor: tokens.surface,
+                  style: TextStyle(color: tokens.inkPrimary, fontSize: 14),
+                  onChanged: (mode) {
+                    if (mode != null) {
+                      ref.read(themeProvider.notifier).setThemeMode(mode);
+                    }
+                  },
+                  items: const [
+                    DropdownMenuItem(value: ThemeMode.system, child: Text('System')),
+                    DropdownMenuItem(value: ThemeMode.light, child: Text('Light')),
+                    DropdownMenuItem(value: ThemeMode.dark, child: Text('Dark')),
+                  ],
                 ),
-                const Divider(height: 1),
-                // Color Seed Selector
-                Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Primary Accent Color',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          _buildColorDot(ref, 'indigo', const Color(0xFF6366F1), themeState.primaryColorKey),
-                          _buildColorDot(ref, 'teal', const Color(0xFF0D9488), themeState.primaryColorKey),
-                          _buildColorDot(ref, 'pink', const Color(0xFFEC4899), themeState.primaryColorKey),
-                          _buildColorDot(ref, 'amber', const Color(0xFFD97706), themeState.primaryColorKey),
-                          _buildColorDot(ref, 'purple', const Color(0xFF8B5CF6), themeState.primaryColorKey),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
+              ),
+              if (themeState.themeMode != ThemeMode.light) ...[
+                Divider(color: tokens.border, height: 1),
                 ListTile(
-                  leading: const Icon(Icons.fingerprint),
-                  title: const Text('Biometric Lock'),
-                  subtitle: const Text('Protect notes with fingerprint or PIN lock'),
+                  leading: Icon(
+                    Icons.brightness_2_outlined,
+                    color: tokens.inkSecondary,
+                  ),
+                  title: Text(
+                    'OLED Pure Black',
+                    style: TextStyle(color: tokens.inkPrimary),
+                  ),
+                  subtitle: Text(
+                    'Use solid pitch black in dark theme',
+                    style: TextStyle(color: tokens.inkMuted, fontSize: 12.5),
+                  ),
                   trailing: Switch(
-                    value: biometricState.isEnabled,
-                    onChanged: (val) => ref.read(biometricProvider.notifier).toggleBiometric(val),
+                    value: themeState.isPureBlack,
+                    onChanged: (val) =>
+                        ref.read(themeProvider.notifier).setPureBlack(val),
                   ),
                 ),
               ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Section: Sync Config
-          const Text(
-            'DATA SYNCHRONIZATION',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, letterSpacing: 1.0, color: Colors.grey),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8.0),
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.cloud_sync_outlined),
-                    title: const Text('Sync with Cloud'),
-                    subtitle: Text('Last synchronized: $syncTimeText'),
-                    trailing: syncState.isSyncing
-                        ? const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(strokeWidth: 2.5),
+              Divider(color: tokens.border, height: 1),
+              ListTile(
+                leading: Icon(
+                  Icons.font_download_outlined,
+                  color: tokens.inkSecondary,
+                ),
+                title: Text(
+                  'Typography Font',
+                  style: TextStyle(color: tokens.inkPrimary),
+                ),
+                subtitle: Text(
+                  'Change the app text style',
+                  style: TextStyle(color: tokens.inkMuted, fontSize: 12.5),
+                ),
+                trailing: DropdownButton<String>(
+                  value: themeState.fontFamilyKey,
+                  underline: const SizedBox(),
+                  dropdownColor: tokens.surface,
+                  style: TextStyle(color: tokens.inkPrimary, fontSize: 14),
+                  onChanged: (fontKey) {
+                    if (fontKey != null) {
+                      ref.read(themeProvider.notifier).setFontFamily(fontKey);
+                    }
+                  },
+                  items: const [
+                    DropdownMenuItem(value: 'sansSerif', child: Text('Modern Sans')),
+                    DropdownMenuItem(value: 'serif', child: Text('Elegant Serif')),
+                    DropdownMenuItem(value: 'monospace', child: Text('Technical Mono')),
+                  ],
+                ),
+              ),
+              Divider(color: tokens.border, height: 1),
+              Padding(
+                padding: const EdgeInsets.all(NoteSyncSpacing.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Primary Accent Color',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                        color: tokens.inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: NoteSyncSpacing.md),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: NoteSyncAccentPreset.values
+                          .map(
+                            (preset) => _buildColorDot(
+                              context,
+                              ref,
+                              preset,
+                              themeState.primaryColorKey,
+                            ),
                           )
-                        : ElevatedButton(
-                            onPressed: () => ref.read(syncProvider.notifier).syncNow(),
-                            style: ElevatedButton.styleFrom(elevation: 0),
-                            child: const Text('Sync Now'),
-                          ),
-                  ),
-                  if (syncState.error != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.warning, color: Colors.red, size: 16),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Sync Error: ${syncState.error}',
-                              style: const TextStyle(color: Colors.red, fontSize: 12),
+                          .toList(),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(color: tokens.border, height: 1),
+              ListTile(
+                leading: Icon(Icons.fingerprint_rounded, color: tokens.inkSecondary),
+                title: Text(
+                  'Biometric Lock',
+                  style: TextStyle(color: tokens.inkPrimary),
+                ),
+                subtitle: Text(
+                  'Protect notes with fingerprint or PIN lock',
+                  style: TextStyle(color: tokens.inkMuted, fontSize: 12.5),
+                ),
+                trailing: Switch(
+                  value: biometricState.isEnabled,
+                  onChanged: (val) =>
+                      ref.read(biometricProvider.notifier).toggleBiometric(val),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: NoteSyncSpacing.xxl),
+
+          _buildSectionLabel(context, tokens, 'DATA SYNCHRONIZATION'),
+          _buildSectionGroup(
+            tokens,
+            [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: NoteSyncSpacing.xs),
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: Icon(
+                        Icons.cloud_sync_outlined,
+                        color: tokens.inkSecondary,
+                      ),
+                      title: Text(
+                        'Sync with Cloud',
+                        style: TextStyle(color: tokens.inkPrimary),
+                      ),
+                      subtitle: Text(
+                        'Last synchronized: $syncTimeText',
+                        style: TextStyle(color: tokens.inkMuted, fontSize: 12.5),
+                      ),
+                      trailing: syncState.isSyncing
+                          ? SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: tokens.accent,
+                              ),
+                            )
+                          : ElevatedButton(
+                              onPressed: () =>
+                                  ref.read(syncProvider.notifier).syncNow(),
+                              style: ElevatedButton.styleFrom(
+                                elevation: 0,
+                                shadowColor: Colors.transparent,
+                                surfaceTintColor: Colors.transparent,
+                                backgroundColor: tokens.accent,
+                                foregroundColor: tokens.onAccent,
+                              ),
+                              child: const Text('Sync Now'),
+                            ),
+                    ),
+                    if (syncState.error != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              color: tokens.danger,
+                              size: 16,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Sync Error: ${syncState.error}',
+                                style: TextStyle(color: tokens.danger, fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: NoteSyncSpacing.xxl),
+
+          _buildSectionLabel(context, tokens, 'SECURITY & BACKUPS'),
+          _buildSectionGroup(
+            tokens,
+            [
+              ListTile(
+                leading: Icon(Icons.devices_other_outlined, color: tokens.inkSecondary),
+                title: Text(
+                  'Active Sessions',
+                  style: TextStyle(color: tokens.inkPrimary),
+                ),
+                subtitle: Text(
+                  'Manage logged in devices',
+                  style: TextStyle(color: tokens.inkMuted, fontSize: 12.5),
+                ),
+                trailing: Icon(Icons.chevron_right_rounded, color: tokens.inkMuted),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const ActiveSessionsScreen(),
+                    ),
+                  );
+                },
+              ),
+              Divider(color: tokens.border, height: 1),
+              ListTile(
+                leading: Icon(
+                  Icons.settings_backup_restore_rounded,
+                  color: tokens.inkSecondary,
+                ),
+                title: Text(
+                  'Backup & Restore',
+                  style: TextStyle(color: tokens.inkPrimary),
+                ),
+                subtitle: Text(
+                  'Export/import local notes archive',
+                  style: TextStyle(color: tokens.inkMuted, fontSize: 12.5),
+                ),
+                trailing: Icon(Icons.chevron_right_rounded, color: tokens.inkMuted),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const BackupRestoreScreen(),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: NoteSyncSpacing.xxl),
+
+          _buildSectionLabel(context, tokens, 'ACCOUNT & STORAGE'),
+          _buildSectionGroup(
+            tokens,
+            [
+              ListTile(
+                leading: Icon(Icons.person_outline_rounded, color: tokens.inkSecondary),
+                title: Text(
+                  'Edit Profile',
+                  style: TextStyle(color: tokens.inkPrimary),
+                ),
+                subtitle: Text(
+                  'Update your name and photo',
+                  style: TextStyle(color: tokens.inkMuted, fontSize: 12.5),
+                ),
+                trailing: Icon(Icons.chevron_right_rounded, color: tokens.inkMuted),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const EditProfileScreen(),
+                    ),
+                  );
+                },
+              ),
+              Divider(color: tokens.border, height: 1),
+              ListTile(
+                leading: Icon(Icons.email_outlined, color: tokens.inkSecondary),
+                title: Text(
+                  'Logged in as',
+                  style: TextStyle(color: tokens.inkPrimary),
+                ),
+                subtitle: Text(
+                  authState is Authenticated
+                      ? authState.user.email ?? ''
+                      : 'Offline User',
+                  style: TextStyle(color: tokens.inkMuted, fontSize: 12.5),
+                ),
+              ),
+              Divider(color: tokens.border, height: 1),
+              userProfileAsync.when(
+                data: (profile) {
+                  if (profile == null) return const SizedBox.shrink();
+                  final configLimit =
+                      ref.watch(storageConfigLimitProvider).valueOrNull ??
+                          kDefaultMaxStorageBytes;
+                  final effectiveMaxStorage =
+                      effectiveStorageLimit(profile.maxStorage, configLimit);
+                  final usedMb = profile.usedStorage / (1024 * 1024);
+                  final maxMb = effectiveMaxStorage / (1024 * 1024);
+                  final percent = effectiveMaxStorage > 0
+                      ? (profile.usedStorage / effectiveMaxStorage).clamp(0.0, 1.0)
+                      : 0.0;
+                  final isOverQuota = profile.usedStorage >= effectiveMaxStorage;
+                  final isNearLimit = percent >= 0.9 || isOverQuota;
+
+                  return Padding(
+                    padding: const EdgeInsets.all(NoteSyncSpacing.lg),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Cloud Storage Quota',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color: tokens.inkPrimary,
+                              ),
+                            ),
+                            Text(
+                              '${usedMb.toStringAsFixed(1)} MB / ${maxMb.toStringAsFixed(0)} MB',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: isNearLimit ? tokens.danger : tokens.inkSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(NoteSyncRadii.sm),
+                            border: Border.all(
+                              color: tokens.border,
+                              width: NoteSyncBorders.hairlineWidth,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Section: Security & Backups
-          const Text(
-            'SECURITY & BACKUPS',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, letterSpacing: 1.0, color: Colors.grey),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.devices_other),
-                  title: const Text('Active Sessions'),
-                  subtitle: const Text('Manage logged in devices'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => const ActiveSessionsScreen()),
-                    );
-                  },
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.settings_backup_restore),
-                  title: const Text('Backup & Restore'),
-                  subtitle: const Text('Export/import local notes archive'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => const BackupRestoreScreen()),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Section: Account & Storage
-          const Text(
-            'ACCOUNT & STORAGE',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, letterSpacing: 1.0, color: Colors.grey),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.person_outline),
-                  title: const Text('Edit Profile'),
-                  subtitle: const Text('Update your name and photo'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => const EditProfileScreen()),
-                    );
-                  },
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.email_outlined),
-                  title: const Text('Logged in as'),
-                  subtitle: Text(
-                    authState is Authenticated ? authState.user.email ?? '' : 'Offline User',
-                  ),
-                ),
-                const Divider(height: 1),
-                
-                // Storage limit progress bar
-                userProfileAsync.when(
-                  data: (profile) {
-                    if (profile == null) return const SizedBox.shrink();
-                    final usedMb = profile.usedStorage / (1024 * 1024);
-                    final maxMb = profile.maxStorage / (1024 * 1024);
-                    final percent = profile.maxStorage > 0 
-                        ? (profile.usedStorage / profile.maxStorage).clamp(0.0, 1.0)
-                        : 0.0;
-                    final isOverQuota = profile.usedStorage >= profile.maxStorage;
-
-                    return Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Cloud Storage Quota',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                              ),
-                              Text(
-                                '${usedMb.toStringAsFixed(1)}MB / ${maxMb.toStringAsFixed(0)}MB',
-                                style: TextStyle(
-                                  fontSize: 12, 
-                                  fontWeight: FontWeight.bold,
-                                  color: isOverQuota ? Colors.red : Colors.grey.shade700,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(NoteSyncRadii.sm - 1),
                             child: LinearProgressIndicator(
                               value: percent,
                               minHeight: 8,
-                              backgroundColor: Colors.grey.shade200,
-                              color: isOverQuota ? Colors.red : Theme.of(context).colorScheme.primary,
+                              backgroundColor: tokens.subtleFill,
+                              color: isNearLimit ? tokens.danger : tokens.accent,
                             ),
                           ),
-                          if (isOverQuota) ...[
-                            const SizedBox(height: 6),
-                            const Text(
-                              'Warning: You have exceeded your storage limit. Image/video uploads are disabled.',
-                              style: TextStyle(color: Colors.red, fontSize: 11, fontWeight: FontWeight.bold),
+                        ),
+                        if (isOverQuota) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'Warning: You have exceeded your storage limit. Image/video uploads are disabled.',
+                            style: TextStyle(
+                              color: tokens.danger,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
                             ),
-                          ],
+                          ),
                         ],
-                      ),
-                    );
-                  },
-                  loading: () => const Padding(
-                    padding: EdgeInsets.all(16.0),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                  error: (err, stack) => Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Text('Error loading storage quota: $err', style: const TextStyle(fontSize: 12, color: Colors.red)),
+                      ],
+                    ),
+                  );
+                },
+                loading: () => const Padding(
+                  padding: EdgeInsets.all(16.0),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+                error: (err, stack) => Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Text(
+                    'Error loading storage quota: $err',
+                    style: TextStyle(fontSize: 12, color: tokens.danger),
                   ),
                 ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.delete_forever, color: Colors.red),
-                  title: const Text('Delete Account', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                  subtitle: const Text('Purge all remote data and delete account permanently'),
-                  onTap: () => _confirmDeleteAccount(context, ref),
+              ),
+              Divider(color: tokens.border, height: 1),
+              ListTile(
+                leading: Icon(Icons.delete_forever_outlined, color: tokens.danger),
+                title: Text(
+                  'Delete Account',
+                  style: TextStyle(
+                    color: tokens.danger,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ],
-            ),
+                subtitle: Text(
+                  'Purge all remote data and delete account permanently',
+                  style: TextStyle(color: tokens.inkMuted, fontSize: 12.5),
+                ),
+                onTap: () => _confirmDeleteAccount(context, ref),
+              ),
+            ],
           ),
+          const SizedBox(height: NoteSyncSpacing.xxl),
         ],
       ),
     );
