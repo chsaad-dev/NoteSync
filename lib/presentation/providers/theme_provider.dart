@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../core/di/injection_container.dart';
+import '../../core/theme/app_colors.dart';
 
 class CustomThemeState {
   final ThemeMode themeMode;
@@ -24,26 +25,16 @@ class CustomThemeState {
   }) {
     return CustomThemeState(
       themeMode: themeMode ?? this.themeMode,
-      primaryColorKey: primaryColorKey ?? this.primaryColorKey,
+      primaryColorKey: primaryColorKey != null
+          ? NoteSyncAccentPreset.normalizeKey(primaryColorKey)
+          : this.primaryColorKey,
       fontFamilyKey: fontFamilyKey ?? this.fontFamilyKey,
       isPureBlack: isPureBlack ?? this.isPureBlack,
     );
   }
 
   Color get primaryColor {
-    switch (primaryColorKey) {
-      case 'teal':
-        return const Color(0xFF0D9488);
-      case 'pink':
-        return const Color(0xFFEC4899);
-      case 'amber':
-        return const Color(0xFFD97706);
-      case 'purple':
-        return const Color(0xFF8B5CF6);
-      case 'indigo':
-      default:
-        return const Color(0xFF6366F1);
-    }
+    return NoteSyncAccentPreset.fromKey(primaryColorKey).resolve(isDark: false);
   }
 
   String? get fontFamily {
@@ -70,7 +61,7 @@ class ThemeNotifier extends StateNotifier<CustomThemeState> {
   ThemeNotifier(this._secureStorage)
       : super(const CustomThemeState(
           themeMode: ThemeMode.system,
-          primaryColorKey: 'indigo',
+          primaryColorKey: 'amber',
           fontFamilyKey: 'sansSerif',
           isPureBlack: false,
         )) {
@@ -92,7 +83,7 @@ class ThemeNotifier extends StateNotifier<CustomThemeState> {
 
     state = CustomThemeState(
       themeMode: loadedThemeMode,
-      primaryColorKey: colorStr ?? 'indigo',
+      primaryColorKey: NoteSyncAccentPreset.normalizeKey(colorStr),
       fontFamilyKey: fontStr ?? 'sansSerif',
       isPureBlack: pureBlackStr == 'true',
     );
@@ -110,8 +101,9 @@ class ThemeNotifier extends StateNotifier<CustomThemeState> {
   }
 
   Future<void> setPrimaryColor(String colorKey) async {
-    await _secureStorage.write(key: _primaryColorKey, value: colorKey);
-    state = state.copyWith(primaryColorKey: colorKey);
+    final normalizedKey = NoteSyncAccentPreset.normalizeKey(colorKey);
+    await _secureStorage.write(key: _primaryColorKey, value: normalizedKey);
+    state = state.copyWith(primaryColorKey: normalizedKey);
   }
 
   Future<void> setFontFamily(String fontKey) async {
